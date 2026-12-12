@@ -42,7 +42,7 @@ The project list is stored in a per-user config directory. Set `BMAD_KANBAN_CONF
 
 ## Views
 
-Group cards by epic with the swimlanes view, which shows each epic's progress. The board follows your system's light or dark setting.
+Group cards by epic with the swimlanes view, which shows each epic's progress. The board follows your system's light or dark setting. The sidebar header shows the bmad-kanban version you're running.
 
 ![The swimlanes view, with one row per epic and a progress bar for each](https://raw.githubusercontent.com/tthil/bmad-kanban/main/docs/screenshots/board-swimlanes.png)
 
@@ -57,7 +57,7 @@ The board reads both BMAD v6 and BMAD v7 projects, and projects that hold both (
 | Tested with | 6.x, up to 6.12.4 | 7.2.1 |
 | Where cards come from | `sprint-status.yaml`, story files, spec files | `tickets.toml`, ticket files and plan files in initiative, epic and backlog folders |
 | How it's read | from the files | through the project's own `tickets.py` (needs `uv`), or from the files with `--no-scripts` |
-| Version shown | `_bmad/_config/manifest.yaml` | `bmod-method/bmod.toml` in the project's skill folder |
+| Version shown next to the project in the sidebar | `_bmad/_config/manifest.yaml` | `bmod-method/bmod.toml` in the project's skill folder |
 
 ### BMAD v6
 
