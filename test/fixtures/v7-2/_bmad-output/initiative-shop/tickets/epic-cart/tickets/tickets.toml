@@ -1,0 +1,26 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Add to cart"
+description = "A shopper adds an item to the cart."
+verify = "The item shows in the cart."
+covers = ["R1"]
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Change quantity"
+description = "A shopper changes an item's quantity."
+verify = "The total follows the quantity."
+covers = ["R1"]
+after = [1]
+
+[[entry]]
+id = 3
+type = "spike"
+title = "Spike: saved carts"
+description = "Finds out whether carts survive a sign-out."
+verify = "A note says how long a cart lives."
+covers = ["R1"]
+after = []

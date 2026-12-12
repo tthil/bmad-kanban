@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBmadConfig } from '../src/bmad/config.js';
-import { findV7Plan, listV7Folders, readV7Tree, v7DetailPath, v7EntryText } from '../src/readers/v7Tree.js';
+import { childFolders, findV7Plan, listV7Folders, migrationNotice, readV7Tree, v7DetailPath, v7EntryText } from '../src/readers/v7Tree.js';
 
 const root = path.join(import.meta.dirname, 'fixtures', 'v7');
 const cfg = loadBmadConfig(root);
@@ -161,5 +161,148 @@ describe('plan and detail lookups', () => {
     expect(t).toContain('Finds out whether rounding');
     expect(t).toContain('Verify: A short note states');
     expect(v7EntryText(checkout, 'epic-pricing-rules/99')).toBeNull();
+  });
+});
+
+describe('v7.2 trees', () => {
+  const root2 = path.join(import.meta.dirname, 'fixtures', 'v7-2');
+  const cfg2 = loadBmadConfig(root2);
+  const out = cfg2.outputFolder;
+
+  it('lists containers by their own file, programs as parents', () => {
+    expect(listV7Folders(cfg2).map((f) => [f.name, f.kind])).toEqual([
+      ['initiative-plain', 'initiative'],
+      ['initiative-shop', 'initiative'],
+      ['program-org', 'parent'],
+      ['backlog', 'backlog'],
+    ]);
+  });
+
+  it('reads an initiative without tickets.toml: epics keyed by slug, only folders that count', () => {
+    const b = readV7Tree(path.join(out, 'initiative-plain'), 'initiative', 's');
+    expect(b.epics).toEqual([
+      { id: 'epic-alpha', title: 'Alpha' },
+      { id: 'epic-beta', title: 'Beta' },
+    ]);
+    expect(b.stories.map((s) => [s.key, s.id, s.column])).toEqual([
+      ['epic-alpha/1', 'epic-alpha.1', 'done'],
+      ['epic-alpha/2', 'epic-alpha.2', 'backlog'],
+      ['epic-beta/1', 'epic-beta.1', 'ready'],
+      ['epic-beta/2', 'epic-beta.2', 'backlog'],
+      ['epic-beta/10', 'epic-beta.10', 'in-progress'],
+      ['epic-beta/A', 'epic-beta.A', 'backlog'],
+      ['epic-beta/b', 'epic-beta.b', 'done'],
+      ['epic-beta/story-no-id', 'epic-beta.story-no-id', 'ready'],
+    ]);
+  });
+
+  it('keeps a listed epic with only its own file, and sets columns from plans', () => {
+    const b = readV7Tree(path.join(out, 'initiative-shop'), 'initiative', 's');
+    // epic-later's [[epic]] has no title: it comes from epic-later.md
+    expect(b.epics).toEqual([
+      { id: '1', title: 'Cart' },
+      { id: '2', title: 'Work for later' },
+    ]);
+    expect(b.stories.map((s) => [s.key, s.id, s.column, s.rawStatus])).toEqual([
+      ['epic-cart/1', '1.1', 'done', 'done'],
+      ['epic-cart/2', '1.2', 'in-progress', 'in-progress'],
+      ['epic-cart/3', '1.3', 'backlog', null],
+    ]);
+  });
+
+  it('finds a program\'s nested children, listed and unlisted, and skips one without its own file', () => {
+    const prog = path.join(out, 'program-org');
+    expect(childFolders(prog)).toEqual([
+      { slug: 'initiative-ops', path: path.join(prog, 'tickets', 'initiative-ops'), kind: 'initiative' },
+      { slug: 'initiative-infra', path: path.join(prog, 'tickets', 'initiative-infra'), kind: 'initiative' },
+    ]);
+    const b = readV7Tree(prog, 'parent', 's');
+    expect(b.kind).toBe('v7-parent');
+    expect(b.children?.map((c) => [c.sourceId, c.stories.length])).toEqual([
+      ['v7:initiative-ops', 2],
+      ['v7:initiative-infra', 1],
+    ]);
+    expect(b.notices.filter((n) => n.level !== 'info')).toEqual([]);
+  });
+
+  it('opens a nested child\'s plan', () => {
+    const ops = path.join(out, 'program-org', 'tickets', 'initiative-ops');
+    expect(v7DetailPath(ops, 'initiative-ops/1')).toBe(path.join(ops, 'tickets', 'story-nightly-backup-plan.md'));
+  });
+
+  it('a non-program parent still falls back to legacy sibling children', () => {
+    expect(childFolders(path.join(store, 'initiative-parent')).map((c) => c.path)).toEqual([
+      checkout,
+      path.join(store, 'initiative-flat'),
+    ]);
+  });
+
+  it('a program never falls back to a sibling folder', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v7-'));
+    const prog = path.join(tmp, 'program-p');
+    fs.mkdirSync(path.join(prog, 'tickets'), { recursive: true });
+    fs.writeFileSync(path.join(prog, 'program-p.md'), '---\ntype: program\n---\n');
+    fs.writeFileSync(path.join(prog, 'tickets', 'tickets.toml'), '[[initiative]]\nid = 1\nslug = "initiative-c"\n');
+    fs.mkdirSync(path.join(tmp, 'initiative-c', 'tickets'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, 'initiative-c', 'initiative-c.md'), '---\ntype: initiative\n---\n');
+    expect(childFolders(prog)).toEqual([]);
+    const b = readV7Tree(prog, 'parent', 's');
+    expect(b.notices).toContainEqual({ level: 'warn', text: 'Child initiative initiative-c has no folder yet' });
+    fs.rmSync(tmp, { recursive: true });
+  });
+
+  it('counts a listed child that holds its own file, whatever its name', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v7-'));
+    const prog = path.join(tmp, 'program-p');
+    fs.mkdirSync(path.join(prog, 'tickets', 'ops-team'), { recursive: true });
+    fs.writeFileSync(path.join(prog, 'program-p.md'), '---\ntype: program\n---\n');
+    fs.writeFileSync(path.join(prog, 'tickets', 'tickets.toml'), '[[initiative]]\nid = 1\nslug = "ops-team"\n');
+    fs.writeFileSync(path.join(prog, 'tickets', 'ops-team', 'ops-team.md'), '---\ntype: initiative\n---\n');
+    expect(childFolders(prog)).toEqual([{ slug: 'ops-team', path: path.join(prog, 'tickets', 'ops-team'), kind: 'initiative' }]);
+    const b = readV7Tree(prog, 'parent', 's');
+    expect(b.children?.map((c) => c.sourceId)).toEqual(['v7:ops-team']);
+    expect(b.notices.filter((n) => n.level === 'warn')).toEqual([]);
+    fs.rmSync(tmp, { recursive: true });
+  });
+
+  it('treats an own file of type program as a parent', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v7-'));
+    const dir = path.join(tmp, 'initiative-group');
+    fs.mkdirSync(path.join(dir, 'tickets', 'initiative-c', 'tickets'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'initiative-group.md'), '---\ntype: program\n---\n');
+    fs.writeFileSync(path.join(dir, 'tickets', 'initiative-c', 'initiative-c.md'), '---\ntype: initiative\n---\n');
+    expect(listV7Folders({ ...cfg2, outputFolder: tmp }).map((f) => [f.name, f.kind])).toEqual([['initiative-group', 'parent']]);
+    expect(readV7Tree(dir, 'parent', 's').children?.map((c) => c.sourceId)).toEqual(['v7:initiative-c']);
+    fs.rmSync(tmp, { recursive: true });
+  });
+});
+
+describe('a half-done migration', () => {
+  const rootM = path.join(import.meta.dirname, 'fixtures', 'v7-midmigration');
+  const cfgM = loadBmadConfig(rootM);
+
+  it('lists an initiative without its own file as broken, with an error naming the file', () => {
+    const folders = listV7Folders(cfgM);
+    expect(folders.map((f) => [f.name, f.kind])).toEqual([['initiative-x', 'broken']]);
+    const b = readV7Tree(folders[0].path, 'broken', 'v7:initiative-x');
+    expect(b).toMatchObject({ kind: 'v7-initiative', label: 'initiative-x', stories: [], epics: [] });
+    expect(b.notices).toEqual([{ level: 'error', text: expect.stringContaining('no initiative-x.md') }]);
+  });
+
+  it('warns while the migration is not done', () => {
+    expect(migrationNotice(cfgM)).toEqual({
+      level: 'warn',
+      text: 'A BMAD v6→v7 migration is in progress (status: approved); this board may be incomplete until it finishes.',
+    });
+    expect(migrationNotice(loadBmadConfig(path.join(import.meta.dirname, 'fixtures', 'v7-2')))).toBeNull();
+    expect(migrationNotice(cfg)).toBeNull();
+  });
+
+  it('ignores a migration file whose type is not migration', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'v7-'));
+    fs.mkdirSync(path.join(tmp, 'migration-v6-v7'));
+    fs.writeFileSync(path.join(tmp, 'migration-v6-v7', 'migration-v6-v7.md'), '---\ntype: notes\nstatus: approved\n---\n');
+    expect(migrationNotice({ ...cfgM, outputFolder: tmp })).toBeNull();
+    fs.rmSync(tmp, { recursive: true });
   });
 });

@@ -1,11 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { parse as parseToml } from 'smol-toml';
 import { loadBmadConfig, type BmadConfig } from '../bmad/config.js';
-import type { Board, SourceKind, SourceRef, StoryDetail } from '../model.js';
+import type { Board, Notice, SourceKind, SourceRef, StoryDetail } from '../model.js';
 import { detectV6Sprint, readV6Sprint, v6SprintDetailPath } from './v6Sprint.js';
 import { findSpecFolders, readV6Spec, v6SpecDetailPath } from './v6Spec.js';
-import { listV7Folders, v7DetailPath, v7EntryText, type V7FolderKind } from './v7Tree.js';
+import { childFolders, listV7Folders, migrationNotice, v7DetailPath, v7EntryText, type V7Folder, type V7FolderKind } from './v7Tree.js';
 import { readV7 } from './v7Script.js';
 import { addDoneTimes } from '../git/doneAt.js';
 
@@ -44,22 +43,24 @@ type Target =
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Child initiative slugs named by a parent's tickets.toml `[[initiative]]` tables. */
-function childSlugs(folder: string): string[] {
-  try {
-    const doc = parseToml(fs.readFileSync(path.join(folder, 'tickets', 'tickets.toml'), 'utf8'));
-    const rows = Array.isArray(doc.initiative) ? doc.initiative : [];
-    return rows.flatMap((r) => (typeof r === 'object' && r !== null && typeof (r as { slug?: unknown }).slug === 'string' ? [(r as { slug: string }).slug] : []));
-  } catch {
-    return [];
-  }
+/** The children a parent board shows: existing child folders that are not parents themselves. */
+function shownChildren(parent: string): V7Folder[] {
+  return childFolders(parent).flatMap((c) => (c.kind === 'parent' ? [] : [{ path: c.path, name: c.slug, kind: c.kind }]));
 }
+
+const realOf = (p: string): string => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return path.resolve(p);
+  }
+};
 
 function v7Kind(kind: V7FolderKind): SourceKind {
   return kind === 'parent' ? 'v7-parent' : kind === 'backlog' ? 'v7-backlog' : 'v7-initiative';
 }
 
-function v7Target(f: { path: string; name: string; kind: V7FolderKind }): Target {
+function v7Target(f: V7Folder): Target {
   return f.kind === 'backlog'
     ? { type: 'v7', id: 'v7-backlog', label: 'Backlog', path: f.path, folderKind: f.kind }
     : { type: 'v7', id: `v7:${f.name}`, label: f.name, path: f.path, folderKind: f.kind };
@@ -88,9 +89,23 @@ function resolveTarget(cfg: BmadConfig, sourceId: string): Target | null {
   if (sourceId.startsWith('v7:')) {
     const name = sourceId.slice(3);
     const f = v7.find((x) => x.kind !== 'backlog' && x.name === name);
-    return f === undefined ? null : v7Target(f);
+    if (f !== undefined) return v7Target(f);
+    // a child nested in a program or parent initiative (`<parent>/tickets/<slug>`)
+    for (const p of v7.filter((x) => x.kind === 'parent')) {
+      const c = shownChildren(p.path).find((x) => x.name === name);
+      if (c !== undefined) return v7Target(c);
+    }
   }
   return null;
+}
+
+/** A parent board's child, resolved under that parent. */
+function childTarget(cfg: BmadConfig, t: Target, sourceId: string): Target | null {
+  if (t.type === 'v7' && t.folderKind === 'parent' && sourceId.startsWith('v7:')) {
+    const c = shownChildren(t.path).find((x) => x.name === sourceId.slice(3));
+    if (c !== undefined) return v7Target(c);
+  }
+  return resolveTarget(cfg, sourceId);
 }
 
 async function loadBoard(cfg: BmadConfig, t: Target, opts: ReadOptions): Promise<Board> {
@@ -109,11 +124,12 @@ function refFor(t: Target, board: Board | null): SourceRef {
   };
   if (board === null) return ref;
   if (board.children !== undefined) {
+    const known = shownChildren(t.path);
     ref.children = board.children.map((c) => ({
       id: c.sourceId,
       kind: c.kind,
       label: c.label,
-      path: path.join(path.dirname(t.path), c.sourceId.slice(3)),
+      path: known.find((k) => `v7:${k.name}` === c.sourceId)?.path ?? path.join(path.dirname(t.path), c.sourceId.slice(3)),
       count: liveCount(c),
     }));
     ref.count = ref.children.reduce((n, c) => n + c.count, 0);
@@ -144,9 +160,10 @@ export async function listSources(root: string, opts: ReadOptions = {}): Promise
     targets.push({ type: 'v6-spec', id: `v6-spec:${path.basename(f)}`, label: path.basename(f), path: f });
   }
   const folders = listV7Folders(cfg);
-  const children = new Set(folders.filter((f) => f.kind === 'parent').flatMap((f) => childSlugs(f.path)));
+  // a legacy sibling child shows under its parent only
+  const children = new Set(folders.filter((f) => f.kind === 'parent').flatMap((f) => shownChildren(f.path).map((c) => realOf(c.path))));
   for (const f of folders) {
-    if (f.kind !== 'backlog' && f.kind !== 'parent' && children.has(f.name)) continue;
+    if (f.kind !== 'backlog' && f.kind !== 'parent' && children.has(realOf(f.path))) continue;
     targets.push(v7Target(f));
   }
   const sources = await Promise.all(targets.map((t) => refOf(cfg, t, opts)));
@@ -168,6 +185,7 @@ export async function readBoard(root: string, sourceId: string, opts: ReadOption
   }
   const t = resolveTarget(cfg, sourceId);
   if (t === null) throw new UnknownSourceError(sourceId);
+  const migrating = migrationNotice(cfg);
   try {
     const board = markNoFile(cfg, t, await loadBoard(cfg, t, opts));
     try {
@@ -175,17 +193,19 @@ export async function readBoard(root: string, sourceId: string, opts: ReadOption
     } catch {
       // no done times, never a board error
     }
-    return board;
+    return migrating === null ? board : withNotice(board, migrating);
   } catch (e) {
-    return {
-      sourceId,
-      kind: kindOf(t),
-      label: t.label,
-      epics: [],
-      stories: [],
-      notices: [{ level: 'error', text: `Could not read this board: ${message(e)}` }],
-    };
+    const notices: Notice[] = [{ level: 'error', text: `Could not read this board: ${message(e)}` }];
+    if (migrating !== null) notices.unshift(migrating);
+    return { sourceId, kind: kindOf(t), label: t.label, epics: [], stories: [], notices };
   }
+}
+
+/** Put a notice first on a board and on each of its children. */
+function withNotice(board: Board, notice: Notice): Board {
+  board.notices.unshift(notice);
+  board.children?.forEach((c) => withNotice(c, notice));
+  return board;
 }
 
 function inside(root: string, file: string): boolean {
@@ -214,7 +234,7 @@ function markNoFile(cfg: BmadConfig, t: Target, board: Board): Board {
     if (!readable) s.noFile = true;
   }
   for (const c of board.children ?? []) {
-    const ct = resolveTarget(cfg, c.sourceId);
+    const ct = childTarget(cfg, t, c.sourceId);
     if (ct !== null) markNoFile(cfg, ct, c);
   }
   return board;
@@ -228,7 +248,7 @@ async function markDone(cfg: BmadConfig, t: Target, board: Board): Promise<void>
   };
   const jobs: Promise<void>[] = [addDoneTimes(cfg, t.type, board, fileOf)];
   for (const c of board.children ?? []) {
-    const ct = resolveTarget(cfg, c.sourceId);
+    const ct = childTarget(cfg, t, c.sourceId);
     if (ct !== null) jobs.push(markDone(cfg, ct, c));
   }
   await Promise.all(jobs);

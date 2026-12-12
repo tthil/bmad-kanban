@@ -1,0 +1,7 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Move to the new region"
+description = "Every service runs in the new region."
+verify = "The old region serves no traffic."
+after = []

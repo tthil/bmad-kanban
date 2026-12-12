@@ -52,9 +52,11 @@ Group cards by epic with the swimlanes view, which shows each epic's progress. T
 
 - **v6 sprint**: `sprint-status.yaml` plus story files in the implementation artifacts folder. A story's own spec file (`spec-2-1-*.md`, as BMAD 6.12 writes them) opens as that story. Other `spec-*.md` files in that folder are quick-flow changes outside the sprint: they show on the same board in a "Quick specs" lane, as tinted cards, and their frontmatter `status` sets the column.
 - **v6 spec**: story files with a `status` in their frontmatter.
-- **v7**: initiatives and tickets (`tickets.toml` and story plan files).
+- **v7** (read as BMAD 7.2's `tickets.py` reads it): initiatives and tickets (`tickets.toml` and story plan files). A top-level `initiative-*`, `program-*` or `epic-*` folder counts when it holds its own `<name>.md`, even without a `tickets.toml`; inside an initiative, an `epic-*` folder counts when it holds `<name>.md` or `tickets/tickets.toml`. A program (a `program-*` folder, or an own file with `type: program`) or a parent initiative (`[[initiative]]` tables) shows its child initiatives nested under it: those it lists, plus `tickets/initiative-*` folders with their own file. A listed child is looked up in `<parent>/tickets/` first; only a parent initiative that is not a program falls back to the older sibling folder. The backlog folder shows on its own board.
 
-A project can have more than one layout (typically mid-migration). Each source gets its own sidebar entry and nothing is merged across them.
+A project can have more than one layout (typically mid-migration). Each source gets its own sidebar entry and nothing is merged across them. While `{output_folder}/migration-v6-v7/migration-v6-v7.md` says `type: migration` with a `status` other than `done`, every board shows a warning that a v6→v7 migration is in progress and the board may be incomplete. An `initiative-*` or `program-*` folder with a `tickets/` folder but no `<name>.md` yet is listed with an empty board and an error naming the missing file.
+
+The version shown for a project is `[bmod].version` from `bmod-method/bmod.toml` (else `bmod-core-tools/bmod.toml`) in the first skill folder that has one (`.agents/skills`, `.claude/skills`, `.agent/skills`, `.cline/skills`, `.codex/skills`, `.cursor/skills`, `.windsurf/skills`, `.bob/skills`, `.adal/skills`, `skills`); without one, the v6 `_bmad/_config/manifest.yaml`.
 
 ## Columns
 

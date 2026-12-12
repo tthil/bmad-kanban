@@ -3,9 +3,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 import type { BmadConfig } from '../bmad/config.js';
-import type { Board, Epic, Notice, Story } from '../model.js';
+import type { Board, Epic, Story } from '../model.js';
 import { mapStatus, mapV7State } from '../status.js';
-import { epicTitleFromFile, listV7Folders, readV7Tree, REDUCED, type V7FolderKind } from './v7Tree.js';
+import { childNotice, childRows, epicTitleFromFile, readV7Tree, REDUCED, type V7FolderKind } from './v7Tree.js';
 
 export type RunScript = (
   cmd: string,
@@ -80,9 +80,7 @@ function toBoard(doc: Obj, folder: string, kind: V7FolderKind, sourceId: string)
     const listed = present(e.id);
     const id = listed ? String(e.id) : e.slug;
     idBySlug.set(e.slug, id);
-    const title = listed
-      ? (titles.get(e.slug) ?? e.slug)
-      : epicTitleFromFile(path.join(folder, 'tickets', e.slug), e.slug);
+    const title = titles.get(e.slug) ?? epicTitleFromFile(path.join(folder, 'tickets', e.slug), e.slug);
     epics.push({ id, title });
   }
   const stories: Story[] = [];
@@ -120,20 +118,15 @@ async function toParent(
   run: RunScript,
 ): Promise<Board> {
   const name = path.basename(folder);
-  const notices: Notice[] = [];
   const children: Board[] = [];
-  const known = listV7Folders(cfg);
+  const { rows, notices } = childRows(folder);
   for (const i of Array.isArray(doc.initiatives) ? doc.initiatives : []) {
     const slug = isObj(i) && typeof i.slug === 'string' ? i.slug : null;
     if (slug === null) continue;
-    const hit = known.find((f) => f.name === slug);
-    if (hit === undefined || hit.kind === 'backlog') {
-      notices.push({ level: 'warn', text: `Child initiative ${slug} has no folder yet` });
-    } else if (hit.kind === 'parent') {
-      notices.push({ level: 'warn', text: `Child ${slug} is itself a parent initiative; a parent holds initiatives, not other parents` });
-    } else {
-      children.push(await readV7(cfg, hit.path, hit.kind, `v7:${slug}`, run));
-    }
+    const hit = rows.find((r) => r.slug === slug) ?? { slug, path: null, kind: null };
+    const n = childNotice(hit);
+    if (n !== null) notices.push(n);
+    else if (hit.path !== null && hit.kind !== null) children.push(await readV7(cfg, hit.path, hit.kind, `v7:${slug}`, run));
   }
   return { sourceId, kind: 'v7-parent', label: name, epics: [], stories: [], notices, children };
 }
@@ -148,6 +141,8 @@ export async function readV7(
 ): Promise<Board> {
   // null: the project's scripts must not run; `offNotice` says why
   if (run === null) return scriptsOff(readV7Tree(folder, kind, sourceId), offNotice);
+  // no own file: tickets.py refuses it, and the file reader says why
+  if (kind === 'broken') return readV7Tree(folder, kind, sourceId);
   const script = path.join(cfg.root, '_bmad', 'method', 'scripts', 'tickets.py');
   if (!fs.existsSync(script)) return readV7Tree(folder, kind, sourceId);
   try {

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -28,6 +30,34 @@ describe('loadBmadConfig', () => {
     const c = loadBmadConfig(r);
     expect(c.outputFolder).toBe(path.join(r, 'store'));
     expect(c.activeInitiative).toBe('initiative-checkout');
+  });
+});
+
+describe('version', () => {
+  it('prefers the v7 bmod.toml over a stale v6 manifest', () => {
+    expect(loadBmadConfig(fx('v7-2')).version).toBe('7.2.1');
+  });
+
+  it('walks the skill folders in order, skips an unreadable bmod.toml, then falls back to the manifest', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'cfg-'));
+    const put = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(tmp, rel)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, rel), text);
+    };
+    try {
+      put('_bmad/_config/manifest.yaml', 'installation:\n  version: 6.12.4\n');
+      expect(loadBmadConfig(tmp).version).toBe('6.12.4');
+      put('.agents/skills/bmod-method/bmod.toml', '[bmod\nversion = ');
+      expect(loadBmadConfig(tmp).version).toBe('6.12.4');
+      put('skills/bmod-method/bmod.toml', '[bmod]\nversion = "7.0.0"\n');
+      expect(loadBmadConfig(tmp).version).toBe('7.0.0');
+      put('.claude/skills/bmod-core-tools/bmod.toml', '[bmod]\nversion = "7.1.0"\n');
+      expect(loadBmadConfig(tmp).version).toBe('7.1.0');
+      put('.agents/skills/bmod-core-tools/bmod.toml', '[bmod]\nversion = "7.2.1"\n');
+      expect(loadBmadConfig(tmp).version).toBe('7.2.1');
+    } finally {
+      fs.rmSync(tmp, { recursive: true });
+    }
   });
 });
 

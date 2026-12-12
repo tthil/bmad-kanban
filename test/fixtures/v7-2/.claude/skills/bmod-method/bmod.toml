@@ -1,0 +1,4 @@
+[bmod]
+code = "method"
+version = "7.2.1"
+update_source = "github:bmad-code-org/BMAD-METHOD/skills/method"
