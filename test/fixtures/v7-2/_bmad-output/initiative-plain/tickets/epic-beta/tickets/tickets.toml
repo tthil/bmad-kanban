@@ -1,0 +1,7 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Beta one"
+description = "Beta's only story."
+verify = "It works."
+after = []

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBmadConfig } from '../src/bmad/config.js';
 import { readV7, type RunScript } from '../src/readers/v7Script.js';
-import { readV7Tree } from '../src/readers/v7Tree.js';
+import { listV7Folders, readV7Tree } from '../src/readers/v7Tree.js';
+import type { Board } from '../src/model.js';
 
 const root = path.join(import.meta.dirname, 'fixtures', 'v7');
 const cfg = loadBmadConfig(root);
@@ -29,6 +30,37 @@ const checkoutDoc = {
 const hasReduced = (b: { notices: { text: string }[] }) => b.notices.some((n) => n.text.includes('reduced fidelity'));
 
 describe('readV7 with an injected script runner', () => {
+  it('finds a program\'s nested children through its tickets/ folder', async () => {
+    const root2 = path.join(import.meta.dirname, 'fixtures', 'v7-2');
+    const cfg2 = loadBmadConfig(root2);
+    const prog = path.join(cfg2.outputFolder, 'program-org');
+    const seen: string[] = [];
+    const run: RunScript = async (_c, args) => {
+      const dir = args[args.length - 1];
+      seen.push(path.relative(prog, dir));
+      return dir === prog
+        ? ok({ initiatives: [{ slug: 'initiative-ops' }, { slug: 'initiative-infra' }, { slug: 'initiative-gone' }] })(_c, args, '', 0)
+        : ok({ tickets: [row({ epic: path.basename(dir), id: 1, title: 'One' })] })(_c, args, '', 0);
+    };
+    const b = await readV7(cfg2, prog, 'parent', 'v7:program-org', run);
+    expect(seen).toEqual(['', path.join('tickets', 'initiative-ops'), path.join('tickets', 'initiative-infra')]);
+    expect(b.children?.map((c) => [c.sourceId, c.stories[0].key])).toEqual([
+      ['v7:initiative-ops', 'initiative-ops/1'],
+      ['v7:initiative-infra', 'initiative-infra/1'],
+    ]);
+    expect(b.notices).toEqual([{ level: 'warn', text: 'Child initiative initiative-gone has no folder yet' }]);
+  });
+
+  it('never runs the script for an initiative without its own file', async () => {
+    const rootM = path.join(import.meta.dirname, 'fixtures', 'v7-midmigration');
+    let called = false;
+    const run: RunScript = async () => { called = true; return { code: 0, stdout: '{}', stderr: '' }; };
+    const dir = path.join(rootM, '_bmad-output', 'initiative-x');
+    const b = await readV7({ ...loadBmadConfig(rootM), root: root }, dir, 'broken', 's', run);
+    expect(called).toBe(false);
+    expect(b.notices).toEqual([{ level: 'error', text: expect.stringContaining('no initiative-x.md') }]);
+  });
+
   it('null runner (--no-scripts) reads the files and says scripts are off', async () => {
     const b = await readV7(cfg, checkout, 'initiative', 's', null);
     const files = readV7Tree(checkout, 'initiative', 's');
@@ -147,4 +179,27 @@ describe('readV7 with the real tickets.py', () => {
     }
     expect(real.epics.map((e) => e.id)).toEqual(files.epics.map((e) => e.id));
   }, 30000);
+});
+
+describe('contract: the v7.2.1 tickets.py and the file reader agree on every v7-2 source', () => {
+  const root2 = path.join(import.meta.dirname, 'fixtures', 'v7-2');
+  const cfg2 = loadBmadConfig(root2);
+  const shape = (b: Board) => ({
+    epics: b.epics.map((e) => ({ id: e.id, title: e.title })),
+    stories: b.stories.map((s) => ({ key: s.key, id: s.id, column: s.column })),
+  });
+  const flat = (b: Board): Board[] => [b, ...(b.children ?? []).flatMap(flat)];
+
+  it.skipIf(!hasUv)('same stories (key, id, column) and epics (id, title)', async () => {
+    const folders = listV7Folders(cfg2);
+    expect(folders.map((f) => f.name)).toEqual(['initiative-plain', 'initiative-shop', 'program-org', 'backlog']);
+    for (const f of folders) {
+      const id = f.kind === 'backlog' ? 'v7-backlog' : `v7:${f.name}`;
+      const real = flat(await readV7(cfg2, f.path, f.kind, id));
+      const files = flat(readV7Tree(f.path, f.kind, id));
+      for (const b of real) expect(hasReduced(b), `${b.sourceId} ran tickets.py`).toBe(false);
+      expect(real.map((b) => b.sourceId)).toEqual(files.map((b) => b.sourceId));
+      expect(real.map(shape)).toEqual(files.map(shape));
+    }
+  }, 60000);
 });

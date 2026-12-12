@@ -171,3 +171,88 @@ describe('v6 quick-flow specs', () => {
     expect(d.markdown).toContain('# Fix the typo in the footer');
   });
 });
+
+describe('v7.2 trees and migrations', () => {
+  const MIGRATING = 'A BMAD v6→v7 migration is in progress (status: approved); this board may be incomplete until it finishes.';
+
+  it('mid-migration: keeps the v6 board, warns on every board, lists the initiative without its own file', async () => {
+    for (const scripts of [true, false]) {
+      const r = await listSources(fx('v7-midmigration'), { scripts });
+      expect(r.sources.map((s) => [s.id, s.kind, s.count])).toEqual([
+        ['v6-sprint', 'v6-sprint', 1],
+        ['v7:initiative-x', 'v7-initiative', 0],
+      ]);
+      expect(r.version).toBe('6.12.4');
+      const v6 = await readBoard(fx('v7-midmigration'), 'v6-sprint', { scripts });
+      expect(v6.stories.map((s) => s.key)).toEqual(['spec-fix-login']);
+      expect(v6.notices).toContainEqual({ level: 'warn', text: MIGRATING });
+      const x = await readBoard(fx('v7-midmigration'), 'v7:initiative-x', { scripts });
+      expect(x.stories).toEqual([]);
+      expect(x.notices).toEqual([
+        { level: 'warn', text: MIGRATING },
+        { level: 'error', text: expect.stringContaining('no initiative-x.md') },
+      ]);
+    }
+  });
+
+  it('keeps the migration warning first on a reader fault', async () => {
+    const d = copy('v7-midmigration');
+    boom.on = true;
+    try {
+      const b = await readBoard(d, 'v6-sprint', { scripts: false });
+      expect(b.notices).toEqual([
+        { level: 'warn', text: MIGRATING },
+        { level: 'error', text: expect.stringContaining('kaboom') },
+      ]);
+    } finally {
+      boom.on = false;
+    }
+  });
+
+  it('no migration notice once the migration is done', async () => {
+    const r = await listSources(fx('v7-2'), { scripts: false });
+    for (const s of r.sources.flatMap((x) => [x, ...(x.children ?? [])])) {
+      const b = await readBoard(fx('v7-2'), s.id, { scripts: false });
+      expect(b.notices.some((n) => n.text.includes('migration'))).toBe(false);
+    }
+  });
+
+  it('notice reaches the children of a parent board', async () => {
+    const d = copy('v7-2');
+    const doc = path.join(d, '_bmad-output/migration-v6-v7/migration-v6-v7.md');
+    fs.writeFileSync(doc, fs.readFileSync(doc, 'utf8').replace('status: done', 'status: approved'));
+    const b = await readBoard(d, 'v7:program-org', { scripts: false });
+    expect(b.notices[0]).toEqual({ level: 'warn', text: MIGRATING });
+    expect(b.children?.every((c) => c.notices[0].text === MIGRATING)).toBe(true);
+  });
+
+  it('lists a program with its nested children and the v7 version', async () => {
+    const r = await listSources(fx('v7-2'), { scripts: false });
+    expect(r.version).toBe('7.2.1');
+    expect(r.sources.map((s) => s.id)).toEqual(['v7:initiative-plain', 'v7:initiative-shop', 'v7:program-org', 'v7-backlog']);
+    const prog = r.sources[2];
+    expect(prog.kind).toBe('v7-parent');
+    expect(prog.children?.map((c) => [c.id, c.count, c.path])).toEqual([
+      ['v7:initiative-ops', 2, path.join(fx('v7-2'), '_bmad-output/program-org/tickets/initiative-ops')],
+      ['v7:initiative-infra', 1, path.join(fx('v7-2'), '_bmad-output/program-org/tickets/initiative-infra')],
+    ]);
+  });
+
+  it('opens a nested child as a board, its cards and their details, with scripts and without', async () => {
+    for (const scripts of [true, false]) {
+      const b = await readBoard(fx('v7-2'), 'v7:initiative-ops', { scripts });
+      expect(b.sourceId).toBe('v7:initiative-ops');
+      expect(b.stories.map((s) => [s.key, s.column, s.noFile])).toEqual([
+        ['initiative-ops/1', 'review', undefined],
+        ['initiative-ops/2', 'backlog', undefined],
+      ]);
+      const d = await getStoryDetail(fx('v7-2'), 'v7:initiative-ops', 'initiative-ops/1', { scripts });
+      expect(d.path).toBe(path.join(fx('v7-2'), '_bmad-output/program-org/tickets/initiative-ops/tickets/story-nightly-backup-plan.md'));
+      expect(d.markdown).toContain('# Plan: Nightly backup');
+      const e = await getStoryDetail(fx('v7-2'), 'v7:initiative-ops', 'initiative-ops/2', { scripts });
+      expect(e).toEqual({ path: null, markdown: expect.stringContaining('Alerts fire for healthy checks.') });
+      const parent = await readBoard(fx('v7-2'), 'v7:program-org', { scripts });
+      expect(parent.children?.flatMap((c) => c.stories.filter((s) => s.noFile))).toEqual([]);
+    }
+  });
+});

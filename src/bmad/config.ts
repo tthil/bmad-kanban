@@ -57,7 +57,41 @@ function get(o: Obj, ...keys: string[]): unknown {
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v : null);
 
-function readVersion(bmad: string): string | null {
+/** Skill folders in the order tickets.py searches them for an installed v7 module. */
+const SKILL_DIRS = [
+  '.agents/skills',
+  '.claude/skills',
+  '.agent/skills',
+  '.cline/skills',
+  '.codex/skills',
+  '.cursor/skills',
+  '.windsurf/skills',
+  '.bob/skills',
+  '.adal/skills',
+  'skills',
+];
+const V7_MODULES = ['bmod-method', 'bmod-core-tools'];
+
+/** `[bmod].version` of the method module (else core tools) in the first skill folder that has one. */
+function readV7Version(root: string): string | null {
+  for (const dir of SKILL_DIRS) {
+    for (const mod of V7_MODULES) {
+      const text = readIf(path.join(root, dir, mod, 'bmod.toml'));
+      if (text === null) continue;
+      try {
+        const v = get(parseToml(text) as Obj, 'bmod', 'version');
+        if (typeof v === 'string' && v !== '') return v;
+      } catch {
+        // unreadable: try the next one
+      }
+    }
+  }
+  return null;
+}
+
+function readVersion(root: string, bmad: string): string | null {
+  const v7 = readV7Version(root);
+  if (v7 !== null) return v7;
   const text = readIf(path.join(bmad, '_config', 'manifest.yaml'));
   if (text === null) return null;
   try {
@@ -114,6 +148,6 @@ export function loadBmadConfig(root: string): BmadConfig {
     planningArtifacts: resolve(planRaw, path.join(outputFolder, 'planning-artifacts')),
     implementationArtifacts: resolve(implRaw, path.join(outputFolder, 'implementation-artifacts')),
     activeInitiative: str(initRaw),
-    version: readVersion(bmad),
+    version: readVersion(absRoot, bmad),
   };
 }

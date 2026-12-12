@@ -1,0 +1,15 @@
+[[entry]]
+id = 1
+type = "story"
+title = "Nightly backup"
+description = "The shop's data is backed up every night."
+verify = "Last night's backup restores."
+after = []
+
+[[entry]]
+id = 2
+type = "bug"
+title = "Alert noise"
+description = "Alerts fire for healthy checks."
+verify = "A healthy check raises no alert."
+after = []

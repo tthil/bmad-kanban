@@ -1,0 +1,15 @@
+[[entry]]
+id = 1
+type = "story"
+title = "First"
+description = "The first story."
+verify = "It works."
+after = []
+
+[[entry]]
+id = 2
+type = "story"
+title = "Second"
+description = "The second story."
+verify = "It works too."
+after = [1]
