@@ -86,6 +86,7 @@ export function Sidebar(props: Props) {
     <nav class="sidebar" aria-label="Projects">
       <div class="sidebar-head">
         <span class="brand">BMAD Kanban</span>
+        <span class="app-version"><span class="sr-only">bmad-kanban </span>v{__APP_VERSION__}</span>
       </div>
       <AddProject onAdded={props.onAdded} />
       <ul class="projects">
@@ -98,6 +99,7 @@ export function Sidebar(props: Props) {
                   title={p.path} onClick={() => props.onSelectProject(p.id)}>
                   <span class="project-name">{p.name}</span>
                   {p.tags.map((t) => <span class="tag" key={t}>{t}</span>)}
+                  {p.version !== null && <span class="bmad-version"><span class="sr-only">BMAD </span>{p.version}</span>}
                 </button>
                 <button type="button" class="icon-btn remove" aria-label={`Remove ${p.name} from the list`}
                   title="Remove from list" onClick={() => props.onRemove(p)}>×</button>

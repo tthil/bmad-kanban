@@ -64,6 +64,10 @@ test('mixed project: tags, boards, swimlanes, detail and live update', async ({ 
   const sidebar = page.getByRole('navigation', { name: 'Projects' });
   await expect(sidebar.getByText('v6', { exact: true })).toBeVisible();
   await expect(sidebar.getByText('v7', { exact: true })).toBeVisible();
+  // bmad-kanban's own version in the header, and the project's BMAD version in its row
+  const { version } = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8')) as { version: string };
+  await expect(sidebar.locator('.sidebar-head')).toContainText(`bmad-kanban v${version}`);
+  await expect(sidebar.getByRole('button', { name: /BMAD 6\.12\.4/ })).toBeVisible();
 
   await sidebar.getByRole('button', { name: /v6 sprint/ }).click();
   const done = page.getByRole('region', { name: 'Done' });
