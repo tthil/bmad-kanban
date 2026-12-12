@@ -1,6 +1,6 @@
 # bmad-kanban
 
-A read-only Kanban board for [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) projects. It runs locally, reads your project's BMAD files, and shows stories as cards in Backlog, Ready, In progress, Review and Done columns, with optional epic swimlanes. It updates live when files change. Cards with a file icon have a story file: click one to read it; hover a card and click **Copy** to put its id and title (e.g. `1.2 Tax rules`) on the clipboard, ready to paste into your BMAD agent.
+A read-only Kanban board for [BMAD Method](https://github.com/bmad-code-org/BMAD-METHOD) projects, both BMAD v6 and BMAD v7 (see [BMAD versions](#bmad-versions)). It runs locally, reads your project's BMAD files, and shows stories as cards in Backlog, Ready, In progress, Review and Done columns, with optional epic swimlanes. It updates live when files change. Cards with a file icon have a story file: click one to read it; hover a card and click **Copy** to put its id and title (e.g. `1.2 Tax rules`) on the clipboard, ready to paste into your BMAD agent.
 
 ![The board in columns view, with cards in Backlog, Ready, In progress, Review and Done](https://raw.githubusercontent.com/tthil/bmad-kanban/main/docs/screenshots/board-columns.png)
 
@@ -48,15 +48,47 @@ Group cards by epic with the swimlanes view, which shows each epic's progress. T
 
 ![The columns view in dark mode](https://raw.githubusercontent.com/tthil/bmad-kanban/main/docs/screenshots/board-dark.png)
 
-## Supported layouts
+## BMAD versions
 
-- **v6 sprint**: `sprint-status.yaml` plus story files in the implementation artifacts folder. A story's own spec file (`spec-2-1-*.md`, as BMAD 6.12 writes them) opens as that story. Other `spec-*.md` files in that folder are quick-flow changes outside the sprint: they show on the same board in a "Quick specs" lane, as tinted cards, and their frontmatter `status` sets the column.
-- **v6 spec**: story files with a `status` in their frontmatter.
-- **v7** (read as BMAD 7.2's `tickets.py` reads it): initiatives and tickets (`tickets.toml` and story plan files). A top-level `initiative-*`, `program-*` or `epic-*` folder counts when it holds its own `<name>.md`, even without a `tickets.toml`; inside an initiative, an `epic-*` folder counts when it holds `<name>.md` or `tickets/tickets.toml`. A program (a `program-*` folder, or an own file with `type: program`) or a parent initiative (`[[initiative]]` tables) shows its child initiatives nested under it: those it lists, plus `tickets/initiative-*` folders with their own file. A listed child is looked up in `<parent>/tickets/` first; only a parent initiative that is not a program falls back to the older sibling folder. The backlog folder shows on its own board.
+The board reads both BMAD v6 and BMAD v7 projects, and projects that hold both (typically halfway through a migration). It works out which layouts a project has and gives each one its own entry in the sidebar.
 
-A project can have more than one layout (typically mid-migration). Each source gets its own sidebar entry and nothing is merged across them. While `{output_folder}/migration-v6-v7/migration-v6-v7.md` says `type: migration` with a `status` other than `done`, every board shows a warning that a v6→v7 migration is in progress and the board may be incomplete. An `initiative-*` or `program-*` folder with a `tickets/` folder but no `<name>.md` yet is listed with an empty board and an error naming the missing file.
+| | BMAD v6 | BMAD v7 |
+|---|---|---|
+| Tested with | 6.x, up to 6.12.4 | 7.2.1 |
+| Where cards come from | `sprint-status.yaml`, story files, spec files | `tickets.toml`, ticket files and plan files in initiative, epic and backlog folders |
+| How it's read | from the files | through the project's own `tickets.py` (needs `uv`), or from the files with `--no-scripts` |
+| Version shown | `_bmad/_config/manifest.yaml` | `bmod-method/bmod.toml` in the project's skill folder |
 
-The version shown for a project is `[bmod].version` from `bmod-method/bmod.toml` (else `bmod-core-tools/bmod.toml`) in the first skill folder that has one (`.agents/skills`, `.claude/skills`, `.agent/skills`, `.cline/skills`, `.codex/skills`, `.cursor/skills`, `.windsurf/skills`, `.bob/skills`, `.adal/skills`, `skills`); without one, the v6 `_bmad/_config/manifest.yaml`.
+### BMAD v6
+
+- **Sprint**: `sprint-status.yaml` plus story files in the implementation artifacts folder.
+  - A story's own spec file (`spec-2-1-*.md`, as BMAD 6.12 writes them) opens as that story.
+  - Other `spec-*.md` files in that folder are quick-flow changes outside the sprint. They show on the same board in a "Quick specs" lane, as tinted cards, and their frontmatter `status` sets the column.
+- **Spec**: a spec folder with story files that have a `status` in their frontmatter.
+
+### BMAD v7
+
+The board reads a v7 project the same way BMAD 7.2's own `tickets.py` does.
+
+- **Initiatives and epics**: an `initiative-*` folder shows as one board, with one swimlane per epic.
+  - A folder counts when it holds its own `<name>.md`, with or without a `tickets.toml`.
+  - Inside an initiative, an `epic-*` folder counts when it holds `<name>.md` or `tickets/tickets.toml`.
+  - Each card is a ticket, and its plan file (`*-plan.md`) sets its status.
+- **Programs**: a `program-*` folder (or a folder whose own file says `type: program`) shows its child initiatives nested under it in the sidebar.
+  - Children are looked up in `<program>/tickets/` first.
+  - A parent initiative (one with `[[initiative]]` tables) does the same, and also finds older sibling folders.
+- **Backlog**: the `backlog` folder shows as its own board.
+- **Full or reduced view**: with `uv` installed, the board runs the project's `tickets.py`, which also applies tracker status. Without `uv`, or with `--no-scripts`, it reads the files directly and says so on the board.
+
+A top-level `epic-*` folder that holds its own file also shows as a board of its own.
+
+### Migrating from v6 to v7
+
+During a migration a project can hold both layouts. Each source keeps its own sidebar entry, and nothing is merged across them.
+
+- While `{output_folder}/migration-v6-v7/migration-v6-v7.md` (with `type: migration`) has a `status` other than `done`, every board shows a warning that the migration is in progress and the board may be incomplete.
+- An `initiative-*` or `program-*` folder that has a `tickets/` folder but no `<name>.md` yet is listed with an empty board and an error naming the missing file. BMAD's `tickets.py` won't read it either until that file exists.
+- Once the v7 skills are installed, the version shown is the v7 one, even while v6 boards are still in use.
 
 ## Columns
 
