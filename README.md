@@ -70,6 +70,8 @@ The board reads both BMAD v6 and BMAD v7 projects, and projects that hold both (
 
 The board reads a v7 project the same way BMAD 7.2's own `tickets.py` does.
 
+![A BMAD v7 initiative in the swimlanes view: one lane per epic, with a blocked ticket in progress, a spike in Ready and finish times on the Done cards](https://raw.githubusercontent.com/tthil/bmad-kanban/main/docs/screenshots/board-v7.png)
+
 - **Initiatives and epics**: an `initiative-*` folder shows as one board, with one swimlane per epic.
   - A folder counts when it holds its own `<name>.md`, with or without a `tickets.toml`.
   - Inside an initiative, an `epic-*` folder counts when it holds `<name>.md` or `tickets/tickets.toml`.
@@ -118,7 +120,7 @@ npm run typecheck
 npm run build     # dist/cli.js and dist/web
 npx playwright install chromium  # once, for the two commands below
 npm run test:e2e  # Playwright smoke test; run the build first
-npm run screenshots  # after UI changes: rebuild and regenerate the images in docs/screenshots
+npm run screenshots  # after UI changes: rebuild and regenerate the images in docs/screenshots (needs uv)
 ```
 
 ### Releasing
